@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Game rooms: anyone with the site can read and play. Codes are 4 capital letters.
+    match /games/{code} {
+      allow read: if true;
+      allow create, update: if code.matches('^[A-Z]{4}$') && request.resource.data.size() <= 20;
+      allow delete: if false;
+      // One document per player in the room.
+      match /players/{playerId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.size() <= 10
+                              && request.resource.data.name is string
+                              && request.resource.data.name.size() <= 18;
+        allow delete: if true;
+      }
+    }
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

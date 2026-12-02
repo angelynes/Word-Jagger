@@ -1,0 +1,1252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Word Jagger: a multiplayer word-grid game. Make a room, send the link, find the most words.">
+<meta property="og:title" content="Word Jagger">
+<meta property="og:description" content="Join my word game! Same letters, same clock. Find the most words.">
+<meta name="theme-color" content="#17236a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='13' height='13' rx='3' fill='%23fdf3dc'/%3E%3Crect x='17' y='2' width='13' height='13' rx='3' fill='%23ffbd2e'/%3E%3Crect x='2' y='17' width='13' height='13' rx='3' fill='%23fdf3dc'/%3E%3Crect x='17' y='17' width='13' height='13' rx='3' fill='%23fdf3dc'/%3E%3C/svg%3E">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<title>Word Jagger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one-screen game table. Board is the hero; scores and words sit beside it on wide screens, below it on phones. Single committed look (cobalt felt + cream letter cubes). */
+:root{
+  --bg:#17236a; --bg2:#1d2b7d; --panel:#22318c; --line:#3446ad;
+  --fg:#f5f2ff; --muted:#aab3ea;
+  --tile:#fdf3dc; --tile-edge:#d7bd88; --ink:#23204a;
+  --gold:#ffbd2e; --gold-edge:#cf8a00;
+  --good:#47dd9b; --good-edge:#1c9e66;
+  --bad:#ff6b7d; --bad-edge:#c93a4e;
+  --dup:#9fb2ff; --dup-edge:#5f75d6;
+  --display:"Lilita One","Arial Rounded MT Bold","Trebuchet MS",sans-serif;
+  --body:"Rubik",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+html,body{min-height:100%}
+body{background:var(--bg);background-image:radial-gradient(circle at 50% -10%,var(--bg2) 0,transparent 60%),radial-gradient(var(--line) 1px,transparent 1.5px);background-size:auto,22px 22px;color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.45;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 32px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.logo{font-family:var(--display);font-size:24px;letter-spacing:.5px;display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;cursor:pointer}
+.logo .mini{display:grid;grid-template-columns:repeat(2,13px);gap:3px}
+.logo .mini i{width:13px;height:13px;border-radius:3px;background:var(--tile);box-shadow:0 2px 0 var(--tile-edge)}
+.logo .mini i:nth-child(2){background:var(--gold);box-shadow:0 2px 0 var(--gold-edge)}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--muted)}
+.chip b{color:var(--fg);font-family:var(--display);font-weight:400;letter-spacing:2px;font-size:16px}
+.btn{font-family:var(--display);font-size:18px;letter-spacing:.4px;border:0;border-radius:14px;padding:12px 22px;cursor:pointer;background:var(--gold);color:var(--ink);box-shadow:0 5px 0 var(--gold-edge);transition:transform .08s,box-shadow .08s}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--gold-edge)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn.ghost{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--line)}
+.btn.ghost:active{transform:none}
+.btn.small{font-size:15px;padding:8px 14px;border-radius:11px}
+.link{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;padding:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;text-wrap:balance;letter-spacing:.3px}
+.muted{color:var(--muted)}
+.label{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted);font-weight:600}
+input.field{width:100%;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:11px 14px;font-size:16px}
+input.field:focus{border-color:var(--gold);outline:none}
+input.code{text-transform:uppercase;letter-spacing:6px;font-family:var(--display);font-size:22px;text-align:center}
+.notice{border-radius:12px;padding:10px 14px;background:rgba(255,189,46,.12);border:1px solid rgba(255,189,46,.4);font-size:14px}
+
+/* Home */
+.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center;padding-block:10px}
+.hero h1{font-size:clamp(40px,7vw,72px);line-height:.95}
+.hero h1 span{color:var(--gold)}
+.hero p{max-width:46ch;margin:14px 0 0}
+.demo{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:300px;margin-left:auto;transform:rotate(-4deg)}
+#v-home .hero{margin-bottom:28px}
+#v-home .demo{margin:0 auto}
+.rules .pts{flex-direction:row}
+#homeNotice:not(:empty){margin-bottom:16px}
+.demo{padding-block:6px 10px}
+.demo .tile{font-size:34px;transition:background .15s,box-shadow .15s,transform .15s}
+.demo{position:relative}
+.demo .tile.lit{background:var(--gold);box-shadow:0 6px 0 var(--gold-edge);transform:translateY(-2px)}
+.demo .tile.ok{background:var(--good);box-shadow:0 6px 0 var(--good-edge)}
+.demo svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+.demo .demopts{position:absolute;z-index:3;font-family:var(--display);font-size:30px;color:var(--good);text-shadow:0 3px 0 var(--good-edge);transform:translate(-50%,-50%);animation:floatup 1.1s ease-out both;pointer-events:none}
+.homecards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.homecards .panel{display:flex;flex-direction:column;gap:12px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;font-size:14px}
+.rules div{display:flex;flex-direction:column;gap:4px}
+.pts{display:flex;gap:6px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.pts span{background:var(--bg);border-radius:8px;padding:3px 8px;font-size:13px}
+
+/* Lobby */
+.lobby{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.bigcode{font-family:var(--display);font-size:clamp(46px,10vw,76px);letter-spacing:10px;line-height:1;color:var(--gold)}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.plist li{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:12px;padding:8px 12px;min-width:0}
+.plist .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:26px;height:26px;border-radius:8px;flex:none;display:grid;place-items:center;font-family:var(--display);color:var(--ink);font-size:14px}
+.seg{display:inline-flex;background:var(--bg);border-radius:12px;padding:4px;gap:4px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;border-radius:9px;padding:7px 14px;cursor:pointer;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--tile);color:var(--ink)}
+.setrow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.toggle{display:inline-flex;align-items:center;gap:10px;cursor:pointer}
+.toggle input{width:20px;height:20px;accent-color:var(--gold)}
+
+/* Board */
+.tile{aspect-ratio:1;border-radius:16%;background:var(--tile);color:var(--ink);box-shadow:0 6px 0 var(--tile-edge);display:grid;place-items:center;font-family:var(--display);user-select:none;-webkit-user-select:none;position:relative;transition:background .12s,box-shadow .12s,transform .12s}
+.tile small{font-size:.55em;margin-left:-.05em}
+.board{position:relative;display:grid;gap:10px;width:min(100%,460px);touch-action:none;user-select:none;-webkit-user-select:none;margin:0 auto;padding-bottom:6px}
+.board.s4{grid-template-columns:repeat(4,1fr);font-size:clamp(30px,9vw,50px)}
+.board.s5{grid-template-columns:repeat(5,1fr);font-size:clamp(24px,7vw,42px);gap:8px;width:min(100%,500px)}
+.board.s6{grid-template-columns:repeat(6,1fr);font-size:clamp(19px,5.6vw,36px);gap:7px;width:min(100%,540px)}
+.board.s6 .tile{border-radius:14%;box-shadow:0 5px 0 var(--tile-edge)}
+.board .tile.sel{background:var(--gold);box-shadow:0 6px 0 var(--gold-edge);transform:translateY(-2px)}
+.board .tile.f-good{background:var(--good);box-shadow:0 6px 0 var(--good-edge)}
+.board .tile.f-bad{background:var(--bad);box-shadow:0 6px 0 var(--bad-edge)}
+.board .tile.f-dup{background:var(--dup);box-shadow:0 6px 0 var(--dup-edge)}
+.board .tile.hint{background:var(--good);box-shadow:0 6px 0 var(--good-edge)}
+.board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+.board.hidden .tile{color:transparent}
+.board.hidden .tile::after{content:"?";color:var(--tile-edge);position:absolute}
+.board.roll .tile{animation:roll .5s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes roll{from{transform:rotate(-25deg) scale(.4);opacity:0}to{transform:none;opacity:1}}
+.board.locked{opacity:.7}
+.countdown{position:absolute;inset:0;display:grid;place-items:center;z-index:3;font-family:var(--display);font-size:120px;color:var(--gold);text-shadow:0 6px 0 var(--gold-edge);pointer-events:none}
+
+/* Play */
+.play{display:grid;grid-template-columns:220px minmax(0,1fr) 260px;gap:20px;align-items:start}
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.timer{font-family:var(--display);font-size:54px;line-height:1;font-variant-numeric:tabular-nums}
+.timer.low{color:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.55}}
+.stat{display:flex;flex-direction:column;gap:2px}
+.stat .v{font-family:var(--display);font-size:34px;line-height:1;font-variant-numeric:tabular-nums}
+.center{display:flex;flex-direction:column;gap:14px;align-items:center;min-width:0}
+.current{min-height:56px;display:flex;align-items:center;justify-content:center;gap:10px;font-family:var(--display);font-size:34px;letter-spacing:3px;text-transform:uppercase;text-align:center}
+.current .msg{font-size:20px;letter-spacing:.5px;text-transform:none;padding:6px 14px;border-radius:999px}
+.msg.good{background:var(--good);color:var(--ink)}
+.msg.bad{background:var(--bad);color:var(--ink)}
+.msg.dup{background:var(--dup);color:var(--ink)}
+.current.nope{color:var(--bad)}
+.tapbar{display:flex;gap:10px;min-height:44px}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden}
+.spark{position:fixed;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;animation:spark .8s cubic-bezier(.15,.7,.3,1) both}
+.spark.star{width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:0;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)}
+@keyframes spark{0%{transform:translate(0,0) scale(1.2) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.2) rotate(200deg);opacity:0}}
+.floatpts{position:fixed;transform:translate(-50%,-50%);font-family:var(--display);font-size:40px;color:var(--good);text-shadow:0 3px 0 var(--good-edge);animation:floatup 1s ease-out both;white-space:nowrap}
+.floatpts.big{font-size:54px;color:var(--gold);text-shadow:0 4px 0 var(--gold-edge)}
+@keyframes floatup{0%{transform:translate(-50%,-30%) scale(.6);opacity:0}20%{transform:translate(-50%,-60%) scale(1.15);opacity:1}100%{transform:translate(-50%,-190%) scale(1);opacity:0}}
+.board.wow{animation:wow .45s ease-out}
+@keyframes wow{30%{transform:scale(1.04) rotate(-1deg)}60%{transform:scale(.99) rotate(.6deg)}}
+.board .tile.f-good{animation:tilepop .35s ease-out}
+@keyframes tilepop{40%{transform:translateY(-6px) scale(1.08)}}
+.spicyhint{font-size:13px;font-weight:600;color:var(--bad);background:rgba(255,107,125,.14);border:1px solid rgba(255,107,125,.4);border-radius:999px;padding:5px 14px;text-align:center}
+.spicy{display:flex;flex-direction:column;gap:8px;background:var(--bg);border-radius:14px;padding:12px 14px;box-shadow:inset 0 0 0 2px rgba(255,107,125,.45)}
+.spicy .items{display:flex;flex-wrap:wrap;gap:8px 14px}
+.spicy .item{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.spicy .who{color:var(--good);font-weight:600}
+.spicy .nobody{color:var(--muted)}
+.longest{display:flex;flex-direction:column;gap:6px;background:var(--bg);border-radius:14px;padding:12px 14px;box-shadow:inset 0 0 0 2px rgba(255,189,46,.35)}
+.longest .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.w.big{font-family:var(--display);font-weight:400;font-size:24px;letter-spacing:2px;padding:6px 14px;color:var(--gold);background:var(--panel)}
+.w.big.on{color:var(--ink)}
+.w.big i{font-family:var(--body);font-size:12px;letter-spacing:0;text-transform:none;color:var(--muted);align-self:center;font-weight:500}
+.w.big.on i{color:var(--ink)}
+.sndrow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.settings{position:fixed;left:16px;top:80px;width:min(320px,calc(100vw - 32px));max-height:calc(100vh - 100px);overflow:auto;z-index:40;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.settings h3{font-size:20px}
+.modes{display:flex;flex-direction:column;gap:8px}
+.modes button{text-align:left;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.modes button b{font-family:var(--display);font-weight:400;font-size:17px}
+.modes button span{font-size:13px;color:var(--muted)}
+.modes button[aria-checked="true"]{border-color:var(--gold);background:rgba(255,189,46,.12)}
+.found{display:flex;flex-wrap:wrap;gap:6px;max-height:340px;overflow:auto;align-content:flex-start}
+.found span{background:var(--bg);border-radius:8px;padding:4px 9px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:13px;display:inline-flex;gap:6px}
+.found span i{font-style:normal;color:var(--gold);font-variant-numeric:tabular-nums}
+.found span.new{animation:pop .35s}
+@keyframes pop{from{transform:scale(1.4);background:var(--good);color:var(--ink)}}
+.mobilebar{display:none}
+.kbd{font-size:12px;color:var(--muted);text-align:center}
+
+/* Results */
+.res{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.rank{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.rank li{display:grid;grid-template-columns:34px 26px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--bg);border-radius:12px;padding:10px 12px;font-variant-numeric:tabular-nums}
+.rank li.first{box-shadow:inset 0 0 0 2px var(--gold)}
+.rank .pos{font-family:var(--display);font-size:22px;color:var(--muted)}
+.rank li.first .pos{color:var(--gold)}
+.rank .rp{font-family:var(--display);font-size:22px}
+.who{display:flex;align-items:center;gap:6px;min-width:0}
+.plist .nm.who{white-space:normal;overflow:visible}
+.who .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.crown{display:inline-flex;align-items:center;gap:2px;color:var(--gold);flex:none;font-family:var(--display);font-size:15px;line-height:1}
+.crown svg{width:22px;height:17px;filter:drop-shadow(0 1.5px 0 var(--gold-edge))}
+.crown.fresh svg{animation:crownin .6s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes crownin{from{transform:translateY(-10px) scale(.3) rotate(-30deg);opacity:0}}
+.streaknote{font-size:14px;color:var(--gold);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stats{display:flex;flex-direction:column;gap:10px}
+.stats .scroll{overflow-x:auto}
+.stats table{width:100%;border-collapse:separate;border-spacing:0 6px;font-variant-numeric:tabular-nums;min-width:0}
+@media (max-width:520px){.stats td{padding:8px 2px;font-size:14px}.stats td.tot{font-size:16px}.stats th{padding:0 3px;letter-spacing:.5px}.stats .pl .dot{display:none}.stats td:first-child{padding-left:8px;max-width:78px;overflow:hidden;text-overflow:ellipsis}}
+.stats th{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:600;text-align:center;padding:0 6px}
+.stats th:first-child{text-align:left}
+.stats td{background:var(--bg);padding:9px 6px;text-align:center;font-weight:600}
+.stats td:first-child{border-radius:10px 0 0 10px;text-align:left;padding-left:10px}
+.stats td:last-child{border-radius:0 10px 10px 0}
+.stats td.zero{color:var(--line)}
+.stats td.best{color:var(--gold)}
+.stats td.tot{font-family:var(--display);font-weight:400;font-size:18px}
+.stats .pl{display:flex;align-items:center;gap:8px;min-width:0}
+.stats .pl .full,.stats .pl .short{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats .pl .short{display:none}
+@media (max-width:520px){.stats .pl .full{display:none}.stats .pl .short{display:inline}}
+.col h3 small{margin-left:auto;font-family:var(--body);font-size:12px;color:var(--muted);font-weight:500}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.col{background:var(--bg);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.col h3{font-size:17px;display:flex;align-items:center;gap:8px;min-width:0}
+.col h3 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl{display:flex;flex-wrap:wrap;gap:5px}
+.w{border:0;cursor:pointer;background:var(--panel);border-radius:7px;padding:3px 8px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;display:inline-flex;gap:5px;color:var(--fg)}
+.w i{font-style:normal;color:var(--gold);font-variant-numeric:tabular-nums}
+.tag18{font-size:9px;font-weight:700;letter-spacing:.3px;color:var(--ink);background:var(--bad);border-radius:4px;padding:1px 4px;align-self:center}
+.w.x18{background:rgba(255,107,125,.18)}
+.w.uniq{box-shadow:inset 0 0 0 2px var(--gold)}
+.w.shared{color:var(--muted)}
+.w.on{background:var(--good);color:var(--ink)}
+.w.on i{color:var(--ink)}
+.missed .w{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.resboard .board{width:100%;gap:6px}
+.resboard .board.s4{font-size:30px}
+.resboard .board.s5{font-size:24px}
+.resboard .board.s6{font-size:19px;gap:5px}
+.resboard .tile{box-shadow:0 4px 0 var(--tile-edge)}
+.resboard .tile.hint{box-shadow:0 4px 0 var(--good-edge)}
+.actions{display:flex;gap:12px;flex-wrap:wrap}
+
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tile);color:var(--ink);padding:10px 18px;border-radius:12px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.35);z-index:50;max-width:calc(100vw - 32px)}
+
+@media (max-width:900px){
+  .play{grid-template-columns:1fr}
+  .play .side.left,.play .side.right .players{display:none}
+  .mobilebar{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 16px}
+  .mobilebar .timer{font-size:36px}
+  .mobilebar .stat .v{font-size:24px}
+  .play .side.right{order:3}
+  .res{grid-template-columns:1fr}
+  .resboard{order:-1;max-width:320px;width:100%;margin:0 auto}
+}
+@media (max-width:720px){
+  .hero{grid-template-columns:1fr}
+  .demo{margin:0 auto;max-width:220px}
+  .demo .tile{font-size:26px}
+  .lobby{grid-template-columns:1fr}
+  .current{font-size:28px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <button class="logo" id="logo" aria-label="Word Jagger home"><span class="mini"><i></i><i></i><i></i><i></i></span>Word Jagger</button>
+    <div style="display:flex;align-items:center;gap:10px;position:relative">
+      <div id="roomchip"></div>
+      <button class="btn ghost small" id="settingsBtn" aria-expanded="false" aria-controls="settingsPanel">Settings</button>
+      <div class="panel settings" id="settingsPanel" hidden>
+        <div class="setrow"><h3>Settings</h3><button class="link" id="settingsClose">Close</button></div>
+        <span class="label">How you make words</span>
+        <div class="modes" id="modeSeg" role="radiogroup">
+          <button data-v="drag" role="radio"><b>Drag</b><span>Press on a letter and slide through the others. Let go to submit.</span></button>
+          <button data-v="tap" role="radio"><b>Tap</b><span>Tap letters one at a time. Tap the last letter again, or press Submit, to send it.</span></button>
+        </div>
+        <div class="sndrow"><span class="label">Sound effects</span><div class="seg" id="soundSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+        <span class="muted" style="font-size:12px">Only changes this device. Typing on a keyboard works in both modes.</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="v-home">
+    <div class="hero">
+      <div>
+        <h1>Shake the grid.<br><span>Find the words.</span></h1>
+        <p class="muted">Everyone gets the same 16 letters and the same clock. Swipe across touching letters to spell words. Longer words score more, and a word nobody else found scores double.</p>
+      </div>
+      <div class="demo" aria-hidden="true" id="demo"></div>
+    </div>
+    <div id="homeNotice"></div>
+    <div class="homecards">
+      <div class="panel">
+        <h2>Your name</h2>
+        <input class="field" id="name" maxlength="18" placeholder="e.g. Angel" autocomplete="nickname">
+        <span class="muted" style="font-size:13px">Shown to the other players.</span>
+      </div>
+      <div class="panel">
+        <h2>Start a game</h2>
+        <span class="muted" style="font-size:14px">Opens a room with a 4-letter code your friends can join.</span>
+        <button class="btn" id="createBtn" disabled>Connecting…</button>
+        <button class="link" id="soloBtn" style="align-self:flex-start">Or practice solo</button>
+      </div>
+      <div class="panel">
+        <h2>Join a friend</h2>
+        <input class="field code" id="joinCode" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button class="btn ghost" id="joinBtn" disabled>Join game</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="rules">
+        <div><span class="label">How to play</span>Drag through letters that touch, including diagonally. Each letter cube is used once per word. On a computer you can also type and press Enter.</div>
+        <div><span class="label">Word length</span>3 letters or more on every grid. Qu counts as two letters.</div>
+        <div><span class="label">Points</span><div class="pts"><span>3 · 1</span><span>4 · 2</span><span>5 · 3</span><span>6 · 4</span><span>+1 per extra letter</span></div><span>Unique words (nobody else found them) score ×2.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LOBBY -->
+  <section id="v-lobby" hidden>
+    <div class="lobby">
+      <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+        <span class="label">Room code</span>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <div class="bigcode" id="lobbyCode">----</div>
+          <button class="btn ghost small" id="copyCode">Copy code</button>
+          <button class="btn small" id="copyLink">Copy invite link</button>
+        </div>
+        <div style="font-size:14px;display:flex;flex-direction:column;gap:8px">
+          <b>Invite friends</b>
+          <span class="muted">Send your friends the invite link. It opens straight into this room, with no account needed. They can also open the game and type the code.</span>
+        </div>
+      </div>
+      <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+        <div class="setrow"><h2>Players</h2><span class="muted" id="pcount"></span></div>
+        <ul class="plist" id="lobbyPlayers"></ul>
+      </div>
+      <div class="panel" style="display:flex;flex-direction:column;gap:16px;grid-column:1/-1">
+        <div class="setrow">
+          <span class="label">Grid</span>
+          <div class="seg" id="segSize"><button data-v="4">4 × 4</button><button data-v="5">5 × 5</button><button data-v="6">6 × 6</button></div>
+        </div>
+        <div class="setrow">
+          <span class="label">Round length</span>
+          <div class="seg" id="segTime"><button data-v="90">1:30</button><button data-v="120">2:00</button><button data-v="180">3:00</button></div>
+        </div>
+        <div class="setrow">
+          <span class="label">Difficulty</span>
+          <div class="seg" id="segDiff"><button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div>
+        </div>
+        <span class="muted" id="diffHint" style="font-size:13px;margin-top:-8px;text-align:right"></span>
+        <div class="setrow">
+          <span class="label">18+ words</span>
+          <div class="seg" id="segAdult"><button data-v="clean">Off</button><button data-v="allow">Allowed</button><button data-v="bonus">Bonus ×3</button></div>
+        </div>
+        <span class="muted" id="adultHint" style="font-size:13px;margin-top:-8px;text-align:right"></span>
+        <div class="setrow">
+          <span class="muted" style="font-size:14px">Scoring: 3 letters = 1 point, +1 for each extra letter. Words no other player found score double.</span>
+        </div>
+        <div class="actions">
+          <button class="btn" id="startBtn">Start round</button>
+          <button class="btn ghost" id="leaveBtn">Leave room</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLAY -->
+  <section id="v-play" hidden>
+    <div class="play">
+      <div class="side left panel">
+        <div class="stat"><span class="label">Time</span><div class="timer" id="timer">2:00</div></div>
+        <div class="stat"><span class="label">Your points</span><div class="v" id="myPts">0</div></div>
+        <div class="stat"><span class="label">Words</span><div class="v" id="myCount">0</div></div>
+      </div>
+      <div class="center">
+        <div class="mobilebar" style="width:100%">
+          <div class="timer" id="timerM">2:00</div>
+          <div class="stat"><span class="label">Points</span><div class="v" id="myPtsM">0</div></div>
+          <div class="stat"><span class="label">Words</span><div class="v" id="myCountM">0</div></div>
+        </div>
+        <div class="current" id="current" aria-live="polite"></div>
+        <div class="board s4" id="board"></div>
+        <div class="tapbar" id="tapbar" hidden>
+          <button class="btn small" id="tapSubmit">Submit word</button>
+          <button class="btn ghost small" id="tapClear">Clear</button>
+        </div>
+        <div class="kbd" id="kbdHint">Swipe across letters, or tap them one by one. Keyboard works too.</div>
+        <div class="spicyhint" id="spicyHint" hidden></div>
+      </div>
+      <div class="side right">
+        <div class="panel">
+          <span class="label">Your words</span>
+          <div class="found" id="found" style="margin-top:10px"></div>
+        </div>
+        <div class="panel players">
+          <span class="label">Players</span>
+          <ul class="plist" id="playPlayers" style="margin-top:10px"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="v-results" hidden>
+    <div class="res">
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+        <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+          <div class="setrow"><h2 id="resTitle">Round results</h2><span class="muted" id="resSub"></span></div>
+          <ol class="rank" id="rank"></ol>
+          <div class="spicy" id="spicy" hidden></div>
+          <div class="longest" id="longest"><span class="label">Longest word on the grid</span><span class="muted" style="font-size:14px">Searching the grid…</span></div>
+          <div class="actions" id="resActions">
+            <button class="btn" id="againBtn">Next round</button>
+            <button class="btn ghost" id="lobbyBtn">Change settings</button>
+          </div>
+        </div>
+        <div class="panel stats" id="stats"></div>
+        <div class="cols" id="cols"></div>
+        <div class="panel missed">
+          <div class="setrow"><span class="label">Words nobody found</span><span class="muted" id="missedSub" style="font-size:13px"></span></div>
+          <div class="wl" id="missed" style="margin-top:10px"></div>
+        </div>
+      </div>
+      <div class="panel resboard" style="display:flex;flex-direction:column;gap:10px">
+        <span class="label">This round's grid</span>
+        <div class="board s4" id="resBoard"></div>
+        <span class="muted" style="font-size:13px">Tap any word to see where it was.</span>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+<div id="fx" aria-hidden="true"></div>
+
+<script>
+(() => {
+'use strict';
+// ---------- constants ----------
+const DICE4 = ["AAEEGN","ABBJOO","ACHOPS","AFFKPS","AOOTTW","CIMOTU","DEILRX","DELRVY","DISTTY","EEGHNW","EEINSU","EHRTVW","EIOSST","ELRTTY","HIMNQU","HLNNRZ"];
+const DICE5 = ["AAAFRS","AAEEEE","AAFIRS","ADENNN","AEEEEM","AEEGMU","AEGMNN","AFIRSY","BJKQXZ","CCENST","CEIILT","CEILPT","CEIPST","DDHNOT","DHHLOR","DHLNOR","DHLNOR","EIIITT","EMOTTT","ENSSSU","FIPRSY","GORRVW","IPRRRY","NOOTUW","OOOTTU"];
+const COLORS = ["#ffbd2e","#47dd9b","#ff8fa3","#7fd3ff","#c9a2ff","#ffd98a","#9ef0d0","#ffab76"];
+const CODE_CHARS = "BCDFGHJKLMNPQRSTVWXZ";
+const $ = id => document.getElementById(id);
+const pts = w => w.length < 3 ? 0 : w.length - 2;
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
+const colorFor = id => { let h = 0; for (const c of String(id)) h = (h*31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
+function el(tag, attrs, ...kids){ const e = document.createElement(tag); if (attrs) for (const k in attrs){ if (k === "class") e.className = attrs[k]; else if (k === "text") e.textContent = attrs[k]; else if (k.startsWith("on")) e.addEventListener(k.slice(2), attrs[k]); else if (attrs[k] != null) e.setAttribute(k, attrs[k]); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; }
+let toastT; function toast(msg, ms=2600){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(()=> t.hidden = true, ms); }
+
+// ---------- dictionary ----------
+let dict = null, adultSet = new Set();
+// words.txt = the main list; adult.txt = 18+ words (swearing and sexual words). The room's 18+ setting decides how they count.
+const dictReady = fetch("words.txt").then(r => { if (!r.ok) throw 0; return r.text(); })
+  .then(async t => {
+    try { const r = await fetch("adult.txt"); if (r.ok) adultSet = new Set((await r.text()).split("\n").filter(Boolean)); } catch(e){}
+    dict = new Set(t.split("\n").filter(Boolean)); for (const w of adultSet) dict.add(w);
+    dictArr = Array.from(dict).sort();
+  })
+  .catch(() => { toast("Couldn't load the word list. Any word on the grid will count.", 5000); });
+
+// ---------- board helpers ----------
+function roll(size){
+  // 6×6: the 25 big-grid cubes plus 11 cubes drawn from the classic set.
+  const extra = DICE4.slice().sort(() => Math.random() - .5).slice(0, 11);
+  const dice = (size === 6 ? DICE5.concat(extra) : size === 5 ? DICE5 : DICE4).slice();
+  for (let i = dice.length-1; i > 0; i--){ const j = Math.floor(Math.random()*(i+1)); [dice[i],dice[j]] = [dice[j],dice[i]]; }
+  return dice.map(d => { const c = d[Math.floor(Math.random()*6)]; return c === "Q" ? "QU" : c; });
+}
+const nbCache = {};
+function neighbors(size){
+  if (nbCache[size]) return nbCache[size];
+  const out = [];
+  for (let i = 0; i < size*size; i++){ const r = Math.floor(i/size), c = i%size, n = [];
+    for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++){ if (!dr && !dc) continue; const rr=r+dr, cc=c+dc; if (rr>=0&&rr<size&&cc>=0&&cc<size) n.push(rr*size+cc); }
+    out.push(n); }
+  return nbCache[size] = out;
+}
+function findPath(word, board){
+  const size = Math.round(Math.sqrt(board.length)), nb = neighbors(size), tiles = board.map(t => t.toLowerCase());
+  const path = [];
+  function dfs(i, pos){
+    const t = tiles[i]; if (!word.startsWith(t, pos)) return false;
+    path.push(i); const np = pos + t.length;
+    if (np === word.length) return true;
+    for (const j of nb[i]) if (!path.includes(j) && dfs(j, np)) return true;
+    path.pop(); return false;
+  }
+  for (let i = 0; i < tiles.length; i++){ if (dfs(i, 0)) return path.slice(); }
+  return null;
+}
+let dictArr = null;
+// ---------- 18+ setting ----------
+const ADULT = {
+  clean: { label:"18+ words (swearing and sexual words) don't count." },
+  allow: { label:"18+ words count like any other word." },
+  bonus: { label:"18+ words score triple, and every grid hides a few." }
+};
+const adultMode = () => (game && ADULT[game.adult]) ? game.adult : "allow";
+const isAdult = w => adultSet.has(w);
+const isWord = w => dict.has(w) && !(adultMode() === "clean" && isAdult(w));
+const bonus18 = w => adultMode() === "bonus" && isAdult(w);
+const wordValue = w => pts(w) * (bonus18(w) ? 3 : 1);
+// Short 18+ words used for planting if the 18+ list hasn't loaded on this device.
+const PLANT_FALLBACK = ["sex","ass","tit","butt","piss","crap","porn","nude","lust","boob","dick","cock","fart","turd","tits","boobs","horny","sexy","slut","pimp"];
+// Hide one 18+ word along a random path of touching tiles, avoiding tiles in `locked`.
+// Returns the new board and the tiles used (path is null if it couldn't fit).
+function plantAdult(board, size, locked, avoidWord){
+  locked = locked || [];
+  let pool = Array.from(adultSet).filter(w => w.length >= 3 && w.length <= Math.min(5, size + 1) && /^[a-pr-z]+$/.test(w));
+  if (!pool.length) pool = PLANT_FALLBACK;
+  if (avoidWord) pool = pool.filter(w => !w.includes(avoidWord) && !avoidWord.includes(w));
+  const nb = neighbors(size);
+  for (let attempt = 0; attempt < 60; attempt++){
+    const word = pool[(Math.random()*pool.length)|0];
+    const free = board.map((_,i) => i).filter(i => !locked.includes(i));
+    const path = [free[(Math.random()*free.length)|0]];
+    while (path.length < word.length){
+      const opts = nb[path[path.length-1]].filter(j => !path.includes(j) && !locked.includes(j));
+      if (!opts.length) break;
+      path.push(opts[(Math.random()*opts.length)|0]);
+    }
+    if (path.length === word.length){ const b = board.slice(); path.forEach((t,k) => b[t] = word[k].toUpperCase()); return { board: b, path, word }; }
+  }
+  return { board, path: null, word: null };
+}
+// Two 18+ words on separate tiles, so neither can overwrite the other: every 18+ bonus grid has at least two.
+function plantTwo(board, size){
+  const a = plantAdult(board, size, []);
+  const b = plantAdult(a.board, size, a.path || [], a.word);
+  return b.board;
+}
+// Is any dictionary word starting with p? (binary search over the sorted list)
+function hasPrefix(p){
+  let lo = 0, hi = dictArr.length;
+  while (lo < hi){ const mid = (lo + hi) >> 1; if (dictArr[mid] < p) lo = mid + 1; else hi = mid; }
+  return lo < dictArr.length && dictArr[lo].startsWith(p);
+}
+// Every word on the grid: walk the grid, cutting off paths no word starts with.
+function solve(board, minLen){
+  if (!dict || !dictArr) return [];
+  const size = Math.round(Math.sqrt(board.length)), nb = neighbors(size), tiles = board.map(t => t.toLowerCase());
+  const out = new Set(), used = new Array(board.length).fill(false);
+  function walk(i, s){
+    s += tiles[i];
+    if (!hasPrefix(s)) return;
+    if (s.length >= minLen && isWord(s)) out.add(s);
+    used[i] = true;
+    for (const j of nb[i]) if (!used[j]) walk(j, s);
+    used[i] = false;
+  }
+  for (let i = 0; i < board.length; i++) walk(i, "");
+  return Array.from(out);
+}
+// ---------- difficulty ----------
+const DIFF = {
+  easy:   { label:"Friendlier letters, more vowels, and only grids packed with words.", 4:[120, Infinity], 5:[280, Infinity], 6:[420, Infinity], friendly:true },
+  normal: { label:"Classic letter cubes. Grids with too few words are re-shaken.", 4:[70, Infinity], 5:[180, Infinity], 6:[280, Infinity] },
+  hard:   { label:"Classic letter cubes, and only grids with few words to find.", 4:[25, 55], 5:[70, 140], 6:[130, 230] }
+};
+const LETTER_WEIGHTS = { E:12, A:9, I:8, O:8, T:8, R:7, N:7, S:7, L:5, D:4, U:4, C:3, H:3, G:3, P:3, M:3, B:2, Y:2, F:2, K:1, W:1, V:1 };
+function rollFriendly(size){
+  const letters = Object.keys(LETTER_WEIGHTS), total = letters.reduce((s,l) => s + LETTER_WEIGHTS[l], 0);
+  const pick = () => { let r = Math.random()*total; for (const l of letters){ r -= LETTER_WEIGHTS[l]; if (r < 0) return l; } return "E"; };
+  for (;;){
+    const b = Array.from({length:size*size}, pick);
+    const v = b.filter(c => "AEIOU".includes(c)).length, maxRep = Math.max(...b.map(c => b.filter(x => x === c).length));
+    const vOk = size === 4 ? v >= 5 && v <= 8 : size === 5 ? v >= 8 && v <= 12 : v >= 12 && v <= 17;
+    if (vOk && maxRep <= size - 2) return b;
+  }
+}
+function makeBoard(size, level){
+  const d = DIFF[level] || DIFF.easy, [lo, hi] = d[size];
+  const spicy = adultMode() === "bonus";
+  if (!dictArr){ const b = d.friendly ? rollFriendly(size) : roll(size); return spicy ? plantTwo(b, size) : b; }
+  let best = null, bestGap = Infinity;
+  for (let tries = 0; tries < 80; tries++){
+    let b = d.friendly ? rollFriendly(size) : roll(size);
+    if (spicy) b = plantTwo(b, size);
+    const words = solve(b, 3), n = words.length;
+    const longOk = level !== "easy" || words.filter(w => w.length >= 6).length >= 2;
+    const adultN = spicy ? words.filter(isAdult).length : 0;
+    if (n >= lo && n <= hi && longOk && (!spicy || adultN >= 2)) return b;
+    const gap = (n < lo ? lo - n : n > hi ? n - hi : 0) + (spicy ? Math.max(0, 2 - adultN) * 50 : 0);
+    if (gap < bestGap && (!spicy || adultN >= 2)){ bestGap = gap; best = b; }
+  }
+  if (!best){ const b = d.friendly ? rollFriendly(size) : roll(size); best = spicy ? plantTwo(b, size) : b; }
+  return best;
+}
+
+// ---------- state ----------
+let db = null, userCap = null, canWrite = null, solo = false;
+const me = { id: null, name: "" };
+let code = null, game = null, players = {}, unsubG = null, unsubP = null;
+let myDoc = null;       // my player document (local source of truth)
+let myWords = [];       // current round words
+let localRound = null;  // round key the play view is built for
+let view = "home";
+
+// ---------- persistence layer (db or solo) ----------
+const gameRef = () => db.doc("games/" + code);
+const playerRef = id => db.doc("games/" + code + "/players/" + id);
+async function updateGame(patch){
+  if (solo){ game = Object.assign({}, game, patch); sync(); return; }
+  try { await gameRef().update(patch); } catch(e){ writeErr(e); }
+}
+let saving = false, dirty = false;
+async function savePlayer(){
+  if (!myDoc) return;
+  if (solo){ players[me.id] = JSON.parse(JSON.stringify(myDoc)); sync(); return; }
+  if (saving){ dirty = true; return; }
+  saving = true;
+  try { do { dirty = false; await playerRef(me.id).set(JSON.parse(JSON.stringify(myDoc))); } while (dirty); }
+  catch(e){ writeErr(e); }
+  saving = false;
+}
+function writeErr(e){
+  if (e && e.code === "invalid_argument" && canWrite !== true){ canWrite = false; toast("The game server refused that change. Check the database rules in the setup guide."); }
+  else if (e && e.code === "quota_exceeded") toast("The game's storage is full. Start a new room.");
+  else toast("Couldn't save. Check your connection.");
+}
+
+// ---------- home ----------
+function renderDemo(){
+  const d = $("demo"); d.textContent = "";
+  // Reads row by row: WORD / GAME / PLAY / NOW!  A looping demo swipe spells G-A-M-E then up to R = GAMER.
+  "WORDGAMEPLAYNOW!".split("").forEach(c => d.append(el("div",{class:"tile"}, c)));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg"); d.append(svg);
+  const route = [4,5,6,7,2], tiles = d.querySelectorAll(".tile");
+  const center = i => [tiles[i].offsetLeft + tiles[i].offsetWidth/2, tiles[i].offsetTop + tiles[i].offsetHeight/2];
+  function draw(n, ok){
+    tiles.forEach((t,i) => { const on = route.slice(0,n).includes(i); t.classList.toggle("lit", on && !ok); t.classList.toggle("ok", on && !!ok); });
+    svg.textContent = "";
+    if (n > 1 && !ok){
+      const pl = document.createElementNS("http://www.w3.org/2000/svg","polyline");
+      pl.setAttribute("points", route.slice(0,n).map(i => center(i).join(",")).join(" "));
+      pl.setAttribute("fill","none"); pl.setAttribute("stroke","rgba(207,138,0,.6)"); pl.setAttribute("stroke-width", Math.max(8, tiles[0].offsetWidth*.2)); pl.setAttribute("stroke-linecap","round"); pl.setAttribute("stroke-linejoin","round");
+      svg.append(pl);
+    }
+  }
+  clearTimeout(demoTimer);
+  if (reducedMotion()){ draw(route.length); return; }
+  let step = 0;
+  const tick = () => {
+    if (view !== "home"){ demoTimer = setTimeout(tick, 1000); return; }
+    step++;
+    if (step <= route.length){ draw(step); demoTimer = setTimeout(tick, step === route.length ? 650 : 280); }
+    else if (step === route.length + 1){
+      draw(route.length, true);
+      const [x,y] = center(2); const f = el("div",{class:"demopts",text:"+3"}); f.style.left = x + "px"; f.style.top = y + "px"; d.append(f); setTimeout(() => f.remove(), 1200);
+      demoTimer = setTimeout(tick, 1600);
+    }
+    else { draw(0); step = 0; demoTimer = setTimeout(tick, 900); }
+  };
+  demoTimer = setTimeout(tick, 600);
+}
+let demoTimer = null;
+function homeButtons(){
+  const ready = !!db && canWrite !== false;
+  $("createBtn").disabled = !ready; $("joinBtn").disabled = !ready;
+  $("createBtn").textContent = db ? "Create game" : (dbResolved ? "Create game" : "Connecting…");
+  const n = $("homeNotice"); n.textContent = "";
+  if (dbResolved && !db) n.append(el("div",{class:"notice",text:(firebaseMissing ? "Multiplayer isn't set up yet: add your Firebase settings to firebase-config.js. You can still practice solo." : "Couldn't connect to the game server. Check your internet connection and reload. You can still practice solo.")}));
+  else if (canWrite === false) n.append(el("div",{class:"notice",text:"You have view-only access, so you can't join rooms. Ask the person who shared this link to add you as an Editor. You can still practice solo."}));
+}
+function getName(){
+  const v = $("name").value.trim().slice(0,18);
+  if (!v){ $("name").focus(); toast("Type your name first."); return null; }
+  store.set("ll-name", v); me.name = v; return v;
+}
+async function createGame(){
+  if (!getName()) return;
+  $("createBtn").disabled = true;
+  try {
+    let c;
+    for (let tries = 0; tries < 6; tries++){
+      c = Array.from({length:4}, () => CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join("");
+      const s = await db.doc("games/" + c).get(); if (!s.exists) break;
+    }
+    await db.doc("games/" + c).set({ code:c, createdAt:Date.now(), host:me.id, size:4, seconds:120, difficulty:"easy", adult:"allow", round:0, status:"lobby", board:[], minLen:3 });
+    await joinGame(c);
+  } catch(e){ writeErr(e); }
+  homeButtons();
+}
+async function joinGame(c, silent){
+  c = (c||"").toUpperCase().replace(/[^A-Z]/g,"");
+  if (c.length !== 4){ if (!silent) toast("Codes are 4 letters."); return false; }
+  if (!silent && !getName()) return false;
+  const gs = await db.doc("games/" + c).get().catch(() => null);
+  if (!gs || !gs.exists){ if (!silent) toast("No game with code " + c + "."); return false; }
+  code = c; solo = false;
+  const ps = await playerRef(me.id).get().catch(() => null);
+  if (ps && ps.exists){ myDoc = JSON.parse(JSON.stringify(ps.data())); if (!silent) myDoc.name = me.name; else me.name = myDoc.name; }
+  else { if (silent) { code = null; return false; } myDoc = { name: me.name, color: colorFor(me.id), joinedAt: Date.now(), words: {} }; }
+  await savePlayer();
+  try { location.hash = c; } catch(e){}
+  subscribe();
+  return true;
+}
+function subscribe(){
+  unsub();
+  game = null; players = {};
+  let loaded = false;
+  const t = setTimeout(() => { if (!loaded) toast("Can't reach the game yet. Still trying…", 4000); }, 10000);
+  unsubG = gameRef().onSnapshot(s => { if (!s.metadata.fromCache){ loaded = true; clearTimeout(t); } if (!s.exists){ if (loaded){ toast("This room was closed."); leave(true); } return; } game = s.data(); sync(); },
+    e => { clearTimeout(t); toast("Lost connection to the room. Reload to reconnect."); });
+  unsubP = db.collection("games/" + code + "/players").onSnapshot(s => { const p = {}; s.docs.forEach(d => { if (d.exists) p[d.id] = d.data(); }); players = p; if (myDoc && !p[me.id] && !s.metadata.fromCache && loaded){ /* removed by host */ toast("You were removed from the room."); leave(true); return; } sync(); }, () => {});
+}
+function unsub(){ if (unsubG) unsubG(); if (unsubP) unsubP(); unsubG = unsubP = null; }
+async function leave(skipDelete){
+  unsub();
+  if (!solo && !skipDelete && code && db){ try { await playerRef(me.id).delete(); } catch(e){} }
+  code = null; game = null; players = {}; myDoc = null; solo = false; localRound = null;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch(e){ try { location.hash = ""; } catch(_){} }
+  show("home");
+}
+function startSolo(){
+  if (!getName()) return;
+  unsub(); solo = true; code = null;
+  myDoc = { name: me.name, color: colorFor(me.id), joinedAt: Date.now(), words: {} };
+  players = { [me.id]: myDoc };
+  game = { code:"SOLO", size:4, seconds:120, difficulty:"easy", adult:"allow", round:0, status:"lobby", board:[], minLen:3 };
+  sync();
+}
+
+// ---------- view switching ----------
+function show(v){
+  view = v;
+  for (const s of ["home","lobby","play","results"]) $("v-"+s).hidden = s !== v;
+  const chip = $("roomchip"); chip.textContent = "";
+  if (game && v !== "home") chip.append(el("span",{class:"chip"}, solo ? "Solo practice" : ["Room ", el("b",{text:code})]));
+}
+function phase(){
+  if (!game) return "home";
+  if (game.status === "lobby") return "lobby";
+  if (game.status === "results") return "results";
+  const now = Date.now();
+  if (now < game.startAt) return "countdown";
+  if (now < game.endAt) return "playing";
+  return "timeup";
+}
+const rk = () => "r" + game.round;
+function sync(){
+  const ph = phase();
+  if (ph === "home"){ show("home"); return; }
+  if (ph === "lobby"){ show("lobby"); renderLobby(); return; }
+  if (ph === "results"){ show("results"); renderResults(); return; }
+  // countdown / playing / timeup
+  if (localRound !== rk() + ":" + game.board.join("")){ setupRound(); }
+  show("play"); renderPlay(ph);
+}
+
+// ---------- lobby ----------
+function playerEntries(){ return Object.entries(players).sort((a,b) => (a[1].joinedAt||0) - (b[1].joinedAt||0)); }
+const CROWN_SVG = '<svg viewBox="0 0 24 18" aria-hidden="true"><path fill="currentColor" d="M2 4.5l5.2 4.3L12 1l4.8 7.8L22 4.5l-2.2 10H4.2z"/><rect x="4" y="15.2" width="16" height="2.6" rx="1.2" fill="currentColor"/></svg>';
+function crown(n, fresh){ const c = el("span",{class:"crown" + (fresh ? " fresh" : ""),title: n === 1 ? "Won the last round" : "Won " + n + " rounds in a row"}); c.innerHTML = CROWN_SVG; if (n > 1) c.append(el("b",{style:"font-weight:400",text:"×" + n})); return c; }
+function nameEl(p, id, st, fresh){
+  const s = el("span",{class:"nm who"}, el("span",{class:"t",text:(p.name||"Player") + (id === me.id ? " (you)" : "")}));
+  const n = (st && st[id]) || 0; if (n > 0) s.append(crown(n, fresh));
+  return s;
+}
+// Consecutive round wins, counted back from the latest finished round. Party games only (2+ players).
+function winStreaks(){
+  const ids = Object.keys(players), out = {}; ids.forEach(id => out[id] = 0);
+  if (!game || ids.length < 2) return out;
+  const done = game.status === "playing" ? game.round - 1 : game.round;
+  const alive = new Set(ids);
+  for (let r = done; r >= 1 && alive.size; r--){
+    const { per } = scoreRound("r" + r, ids);
+    const best = Math.max(...ids.map(id => per[id]));
+    if (best <= 0) break;
+    for (const id of [...alive]){ if (per[id] === best) out[id]++; else alive.delete(id); }
+  }
+  return out;
+}
+function avatar(p){ return el("span",{class:"dot",style:"background:" + (p.color||"#fff")}, (p.name||"?").trim().charAt(0).toUpperCase()); }
+function renderLobby(){
+  $("lobbyCode").textContent = solo ? "SOLO" : code;
+  $("copyCode").hidden = solo; $("copyLink").hidden = solo;
+  const ul = $("lobbyPlayers"); ul.textContent = "";
+  const ents = playerEntries();
+  const lobbySt = winStreaks();
+  $("pcount").textContent = ents.length + (ents.length === 1 ? " player" : " players");
+  for (const [id,p] of ents){
+    const li = el("li",null, avatar(p), nameEl(p, id, lobbySt));
+    if (game.host === me.id && id !== me.id && !solo) li.append(el("button",{class:"link",text:"Remove",onclick:() => playerRef(id).delete().catch(writeErr)}));
+    else if (id === game.host && !solo) li.append(el("span",{class:"muted",style:"font-size:12px",text:"host"}));
+    ul.append(li);
+  }
+  if (ents.length < 2 && !solo) ul.append(el("li",{class:"muted",style:"background:transparent;font-size:14px"},"Waiting for friends to join…"));
+  for (const b of $("segSize").children) b.setAttribute("aria-pressed", String(+b.dataset.v === game.size));
+  for (const b of $("segTime").children) b.setAttribute("aria-pressed", String(+b.dataset.v === game.seconds));
+  const lvl = DIFF[game.difficulty] ? game.difficulty : "easy";
+  for (const b of $("segDiff").children) b.setAttribute("aria-pressed", String(b.dataset.v === lvl));
+  $("diffHint").textContent = DIFF[lvl].label;
+  const am = adultMode();
+  for (const b of $("segAdult").children) b.setAttribute("aria-pressed", String(b.dataset.v === am));
+  $("adultHint").textContent = ADULT[am].label;
+  $("startBtn").textContent = game.round ? "Start next round" : "Start round";
+}
+let starting = false;
+async function startRound(){
+  if (starting) return; starting = true;
+  for (const id of ["startBtn","againBtn"]) $(id).disabled = true;
+  try {
+    // 18+ bonus needs both word lists loaded to pick a good grid, so wait longer for them.
+    const spicy = adultMode() === "bonus";
+    if (spicy) $("startBtn").textContent = "Shuffling\u2026";
+    await Promise.race([dictReady, new Promise(r => setTimeout(r, spicy ? 15000 : 4000))]);
+    const size = game.size || 4, board = makeBoard(size, game.difficulty || "easy");
+    const spicyCount = spicy && dictArr ? solve(board, 3).filter(isAdult).length : null;
+    const now = Date.now(), lead = solo ? 3200 : 4200;
+    await updateGame({ status:"playing", round:(game.round||0)+1, board, spicy: spicyCount, startAt: now + lead, endAt: now + lead + (game.seconds||120)*1000, minLen: 3 });
+  } finally { starting = false; for (const id of ["startBtn","againBtn"]) $(id).disabled = false; }
+}
+
+// ---------- play ----------
+let path = [], dragging = false, moved = false, tapMode = false, typed = "", centers = [], pitch = 0, flashT = null, msgT = null, resultsAsked = null;
+function tileNode(t){ return t === "QU" ? el("span",null,"Q",el("small",{text:"u"})) : t; }
+function buildBoard(container, board, size){
+  container.textContent = ""; container.className = "board s" + size;
+  board.forEach((t,i) => container.append(el("div",{class:"tile","data-i":i}, tileNode(t))));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg"); container.append(svg);
+}
+function setupRound(){
+  localRound = rk() + ":" + game.board.join("");
+  // Tell players up front how many 18+ words this grid hides.
+  const sh = $("spicyHint"), n = game.spicy;
+  sh.hidden = adultMode() !== "bonus";
+  sh.textContent = n ? "18+ bonus: this grid hides " + n + " 18+ word" + (n === 1 ? "" : "s") + ". They score \u00d73." : "18+ bonus: this grid hides at least 2 18+ words. They score \u00d73.";
+  myWords = ((myDoc && myDoc.words && myDoc.words[rk()]) || []).slice();
+  path = []; typed = ""; tapMode = false; dragging = false; resultsAsked = null;
+  buildBoard($("board"), game.board, game.size);
+  const b = $("board"); b.classList.add("roll"); setTimeout(() => b.classList.remove("roll"), 900);
+  renderFound(); renderPath();
+}
+let lastPhase = null, lastBeep = null;
+function renderPlay(ph){
+  const b = $("board");
+  const now = Date.now();
+  const phKey = localRound + ph;
+  if (lastPhase !== phKey){ if (lastPhase !== null){ if (ph === "playing") sfx.beep(true); if (ph === "timeup") sfx.end(); } lastPhase = phKey; }
+  if (ph === "countdown"){ const n = Math.ceil((game.startAt - now)/1000); if (lastBeep !== localRound + n && n <= 3 && n >= 1){ lastBeep = localRound + n; sfx.beep(false); } }
+  if (ph === "playing"){ const s = Math.ceil((game.endAt - now)/1000); if (s <= 10 && s >= 1 && lastBeep !== localRound + "t" + s){ lastBeep = localRound + "t" + s; sfx.clock(); } }
+  const remain = ph === "countdown" ? game.seconds : (game.endAt - now)/1000;
+  for (const t of [$("timer"),$("timerM")]){ t.textContent = ph === "timeup" ? "0:00" : fmt(remain); t.classList.toggle("low", ph === "playing" && remain <= 10); }
+  b.classList.toggle("hidden", ph === "countdown");
+  b.classList.toggle("locked", ph === "timeup");
+  let cd = b.querySelector(".countdown");
+  if (ph === "countdown"){ if (!cd){ cd = el("div",{class:"countdown"}); b.append(cd); } cd.textContent = Math.max(1, Math.ceil((game.startAt - now)/1000)); }
+  else if (cd) cd.remove();
+  if (ph === "countdown") setCurrent(null, "Get ready…", "dup");
+  if (ph === "timeup"){
+    if (dragging || path.length || typed){ path = []; typed = ""; tapMode = false; dragging = false; renderPath(); }
+    setCurrent(null, "Time's up! Adding scores…", "dup");
+    if (resultsAsked !== localRound){ resultsAsked = localRound; const r = game.round;
+      setTimeout(() => { if (game && game.status === "playing" && game.round === r) updateGame({status:"results"}); }, solo ? 600 : 2200 + Math.random()*800); }
+  } else if (ph === "playing" && $("current").dataset.state === "info" ) setCurrent("");
+  renderPlayPlayers();
+}
+function renderPlayPlayers(){
+  const ul = $("playPlayers"); ul.textContent = "";
+  const playSt = winStreaks();
+  for (const [id,p] of playerEntries()){
+    const n = ((p.words||{})[rk()]||[]).length;
+    ul.append(el("li",null, avatar(p), nameEl(p, id, playSt), el("span",{class:"muted",style:"font-variant-numeric:tabular-nums",text: n + (n===1?" word":" words")})));
+  }
+}
+function renderFound(){
+  const f = $("found"); f.textContent = "";
+  myWords.slice().reverse().forEach((w,i) => f.append(el("span",{class: i===0 && justAdded===w ? "new" : null}, w, bonus18(w) ? el("b",{class:"tag18",text:"18+"}) : null, el("i",{text:"+"+wordValue(w)}))));
+  if (!myWords.length) f.append(el("span",{class:"muted",style:"background:transparent;text-transform:none;letter-spacing:0;font-weight:400"},"Words you find show up here."));
+  const total = myWords.reduce((s,w) => s + wordValue(w), 0);
+  $("myPts").textContent = $("myPtsM").textContent = total;
+  $("myCount").textContent = $("myCountM").textContent = myWords.length;
+}
+let justAdded = null;
+function setCurrent(word, msg, kind){
+  const c = $("current"); c.textContent = ""; c.classList.remove("nope"); c.dataset.state = msg ? (kind === "dup" && !word ? "info" : "msg") : "";
+  if (word) c.append(word.toUpperCase());
+  if (msg) c.append(el("span",{class:"msg " + (kind||""),text:msg}));
+}
+function pathWord(p){ return p.map(i => game.board[i]).join("").toLowerCase(); }
+let lastPathLen = 0;
+function renderPath(){
+  const b = $("board"); const tiles = b.querySelectorAll(".tile");
+  tiles.forEach((t,i) => t.classList.toggle("sel", path.includes(i)));
+  if (path.length > lastPathLen) sfx.tick(path.length);
+  lastPathLen = path.length;
+  const svg = b.querySelector("svg"); if (!svg) return;
+  svg.textContent = "";
+  if (path.length > 1){
+    const br = b.getBoundingClientRect();
+    const pl = document.createElementNS("http://www.w3.org/2000/svg","polyline");
+    pl.setAttribute("points", path.map(i => { const r = tiles[i].getBoundingClientRect(); return (r.left + r.width/2 - br.left) + "," + (r.top + r.height/2 - br.top); }).join(" "));
+    pl.setAttribute("fill","none"); pl.setAttribute("stroke","rgba(207,138,0,.55)"); pl.setAttribute("stroke-width", Math.max(8, tiles[0].getBoundingClientRect().width*.18)); pl.setAttribute("stroke-linecap","round"); pl.setAttribute("stroke-linejoin","round");
+    svg.append(pl);
+  }
+  $("tapbar").hidden = !(tapMode && path.length) && !typed;
+  if (path.length || typed){
+    const w = typed || pathWord(path);
+    clearTimeout(msgT); setCurrent(w);
+    if (typed && !path.length) $("current").classList.add("nope");
+  } else if ($("current").dataset.state !== "msg" && $("current").dataset.state !== "info") setCurrent("");
+}
+function flash(indices, kind){
+  const tiles = $("board").querySelectorAll(".tile");
+  clearTimeout(flashT);
+  tiles.forEach(t => t.classList.remove("f-good","f-bad","f-dup"));
+  indices.forEach(i => tiles[i] && tiles[i].classList.add("f-" + kind));
+  flashT = setTimeout(() => tiles.forEach(t => t.classList.remove("f-good","f-bad","f-dup")), 420);
+}
+function submit(){
+  if (phase() !== "playing") return;
+  const usedPath = path.slice();
+  const word = typed ? typed : pathWord(usedPath);
+  const p = typed ? (findPath(typed, game.board) || []) : usedPath;
+  path = []; typed = ""; tapMode = false; renderPath();
+  if (!word) return;
+  const show = (msg, kind) => { setCurrent(word, msg, kind); clearTimeout(msgT); msgT = setTimeout(() => { if (!path.length && !typed) { $("current").dataset.state = ""; setCurrent(""); } }, 1100); };
+  if (!p.length){ flash([], "bad"); sfx.bad(); return show("Not on the grid", "bad"); }
+  if (word.length < (game.minLen||3)){ flash(p, "bad"); sfx.bad(); return show("Too short", "bad"); }
+  if (myWords.includes(word)){ flash(p, "dup"); sfx.dup(); return show("Already found", "dup"); }
+  if (dict && adultMode() === "clean" && isAdult(word)){ flash(p, "bad"); sfx.bad(); return show("18+ words are off", "bad"); }
+  if (dict && !isWord(word)){ flash(p, "bad"); sfx.bad(); return show("Not a word", "bad"); }
+  myWords.push(word); justAdded = word;
+  const praise = bonus18(word) ? " Spicy! \u00d73" : word.length >= 8 ? " Incredible!" : word.length === 7 ? " Amazing!" : word.length === 6 ? " Great!" : word.length === 5 ? " Nice!" : "";
+  flash(p, "good"); show("+" + wordValue(word) + praise, "good");
+  sfx.good(bonus18(word) ? Math.max(word.length, 6) : word.length); sparks(p, bonus18(word) ? Math.max(word.length, 6) : word.length, wordValue(word));
+  renderFound(); justAdded = null;
+  myDoc.words = Object.assign({}, myDoc.words, { [rk()]: myWords.slice() });
+  savePlayer();
+}
+function cacheCenters(){
+  const tiles = $("board").querySelectorAll(".tile");
+  centers = Array.from(tiles, t => { const r = t.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]; });
+  pitch = centers.length > 1 ? Math.abs(centers[1][0] - centers[0][0]) : 60;
+}
+function hit(e, radius){
+  let best = -1, bd = Infinity;
+  centers.forEach((c,i) => { const d = Math.hypot(e.clientX - c[0], e.clientY - c[1]); if (d < bd){ bd = d; best = i; } });
+  return bd <= pitch * radius ? best : null;
+}
+const adj = (a,b) => neighbors(game.size)[a].includes(b);
+// ---------- sound (synthesized, no files) ----------
+const sfx = (() => {
+  let ctx = null, on = store.get("ll-sound") !== "off", master = null;
+  function ac(){
+    if (!on) return null;
+    if (!ctx){ try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .7; master.connect(ctx.destination); } catch(e){ return null; } }
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function tone(freq, t0, dur, type, vol, slideTo){
+    const c = ac(); if (!c) return;
+    const t = c.currentTime + t0, o = c.createOscillator(), g = c.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol || .12, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .03);
+  }
+  const scale = [261.6,293.7,329.6,392,440,523.3,587.3,659.3,784,880,1046.5,1174.7,1318.5,1568];
+  return {
+    isOn: () => on,
+    set(v){ on = v; store.set("ll-sound", v ? "on" : "off"); if (v) ac(); },
+    unlock(){ ac(); },
+    tick(n){ tone(scale[Math.min(n+1, scale.length-1)], 0, .09, "triangle", .1); },
+    good(len){ const steps = Math.min(len, 8), base = len >= 6 ? 5 : 3;
+      for (let i = 0; i < steps - 1; i++) tone(scale[Math.min(base + i, scale.length-1)], i*.055, .22, "triangle", .13);
+      if (len >= 6){ tone(scale[13], (steps-1)*.055, .6, "sine", .09); tone(scale[13]*1.5, (steps-1)*.055 + .05, .5, "sine", .05); } },
+    bad(){ tone(200, 0, .2, "square", .045, 110); },
+    dup(){ tone(523, 0, .07, "sine", .08); tone(523, .1, .07, "sine", .08); },
+    beep(go){ tone(go ? 880 : 523, 0, go ? .4 : .14, "square", .05); },
+    clock(){ tone(1400, 0, .04, "square", .03); },
+    end(){ tone(392, 0, .22, "sawtooth", .05); tone(311, .2, .22, "sawtooth", .05); tone(247, .4, .55, "sawtooth", .05); },
+    fanfare(){ [523.3,659.3,784,1046.5].forEach((f,i) => tone(f, i*.11, i === 3 ? .6 : .25, "triangle", .12)); }
+  };
+})();
+document.addEventListener("pointerdown", () => sfx.unlock(), { capture: true });
+document.addEventListener("keydown", () => sfx.unlock(), { capture: true });
+// ---------- sparks ----------
+const SPARK_COLORS = ["#ffbd2e","#ffe08a","#47dd9b","#ffffff","#ff8fa3","#7fd3ff"];
+const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch(e){ return false; } };
+function sparks(indices, len, points){
+  if (reducedMotion() || !indices.length) return;
+  const tiles = $("board").querySelectorAll(".tile"), layer = $("fx");
+  const per = Math.min(4 + len, 12);
+  indices.forEach((i, k) => {
+    const r = tiles[i].getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + r.height/2;
+    for (let n = 0; n < per; n++){
+      const a = Math.random()*Math.PI*2, d = 30 + Math.random()*(30 + len*12);
+      const s = el("i",{class: "spark" + (Math.random() < .4 ? " star" : "")});
+      s.style.cssText = "left:" + cx + "px;top:" + cy + "px;--dx:" + (Math.cos(a)*d) + "px;--dy:" + (Math.sin(a)*d) + "px;background:" + SPARK_COLORS[(Math.random()*SPARK_COLORS.length)|0] + ";animation-delay:" + (k*35) + "ms";
+      layer.append(s); setTimeout(() => s.remove(), 900 + k*35);
+    }
+  });
+  const lr = tiles[indices[indices.length-1]].getBoundingClientRect();
+  const f = el("div",{class:"floatpts" + (len >= 6 ? " big" : ""), text:"+" + points});
+  f.style.left = (lr.left + lr.width/2) + "px"; f.style.top = (lr.top) + "px";
+  layer.append(f); setTimeout(() => f.remove(), 1050);
+  if (len >= 6){ const b = $("board"); b.classList.remove("wow"); void b.offsetWidth; b.classList.add("wow"); setTimeout(() => b.classList.remove("wow"), 500); }
+}
+function paintSound(){ for (const b of $("soundSeg").children) b.setAttribute("aria-pressed", String((b.dataset.v === "on") === sfx.isOn())); }
+$("soundSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; sfx.set(b.dataset.v === "on"); paintSound(); if (sfx.isOn()) sfx.good(5); };
+paintSound();
+let inputMode = store.get("ll-input") === "tap" ? "tap" : "drag";
+function setMode(m){
+  inputMode = m; store.set("ll-input", m);
+  for (const b of $("modeSeg").children) b.setAttribute("aria-checked", String(b.dataset.v === m));
+  $("kbdHint").textContent = m === "tap" ? "Tap touching letters one by one. Tap the last letter again to submit. Change this in Settings." : "Drag across touching letters and let go to submit. Change this in Settings.";
+  path = []; typed = ""; tapMode = false; dragging = false;
+  if (game && view === "play") renderPath();
+}
+// Keep the settings panel fully on screen at any width: anchor it under the button, clamped to the 16px gutters.
+function placeSettings(){
+  const p = $("settingsPanel"); if (p.hidden) return;
+  const r = $("settingsBtn").getBoundingClientRect(), vw = document.documentElement.clientWidth;
+  const w = Math.min(320, vw - 32);
+  const left = Math.max(16, Math.min(r.right - w, vw - w - 16));
+  p.style.left = left + "px"; p.style.top = (r.bottom + 8) + "px"; p.style.width = w + "px";
+  p.style.maxHeight = (window.innerHeight - r.bottom - 24) + "px";
+}
+window.addEventListener("resize", placeSettings);
+window.addEventListener("scroll", placeSettings, { passive: true });
+function toggleSettings(open){
+  const p = $("settingsPanel"); p.hidden = open === undefined ? !p.hidden : !open;
+  if (!p.hidden) placeSettings();
+  $("settingsBtn").setAttribute("aria-expanded", String(!p.hidden));
+}
+$("settingsBtn").onclick = () => toggleSettings();
+$("settingsClose").onclick = () => toggleSettings(false);
+$("modeSeg").onclick = e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.v); };
+document.addEventListener("pointerdown", e => { if (!$("settingsPanel").hidden && !e.target.closest("#settingsPanel,#settingsBtn")) toggleSettings(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("settingsPanel").hidden) toggleSettings(false); });
+function onDown(e){
+  if (phase() !== "playing") return;
+  e.preventDefault();
+  cacheCenters();
+  const i = hit(e, .62); if (i == null) return;
+  if (typed){ typed = ""; path = []; }
+  if (inputMode === "tap"){
+    tapMode = true;
+    const last = path[path.length-1];
+    if (path.length){
+      if (i === last){ submit(); return; }
+      const k = path.indexOf(i);
+      if (k >= 0) path = path.slice(0, k+1);
+      else if (adj(last, i)) path.push(i);
+      else path = [i];
+    } else path = [i];
+    renderPath(); return;
+  }
+  try { $("board").setPointerCapture(e.pointerId); } catch(_){}
+  dragging = true; moved = false; tapMode = false;
+  path = [i]; renderPath();
+}
+function onMove(e){
+  if (!dragging) return;
+  const i = hit(e, .4); if (i == null) return;
+  const last = path[path.length-1];
+  if (i === last) return;
+  if (path.length >= 2 && i === path[path.length-2]){ path.pop(); moved = true; renderPath(); return; }
+  if (!path.includes(i) && adj(last, i)){ path.push(i); moved = true; renderPath(); }
+}
+function onUp(){
+  if (!dragging) return;
+  dragging = false;
+  if (path.length >= 2){ submit(); return; }
+  path = []; renderPath();
+}
+function onKey(e){
+  if (view !== "play" || phase() !== "playing") return;
+  if (e.target && e.target.tagName === "INPUT") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^[a-z]$/i.test(e.key)){ path = []; tapMode = false; typed += e.key.toLowerCase(); }
+  else if (e.key === "Backspace"){ typed = typed.slice(0,-1); }
+  else if (e.key === "Enter"){ if (typed || path.length) submit(); e.preventDefault(); return; }
+  else if (e.key === "Escape"){ typed = ""; path = []; tapMode = false; }
+  else return;
+  e.preventDefault();
+  if (typed){ path = findPath(typed, game.board) || []; }
+  renderPath();
+  if (typed && path.length) $("tapbar").hidden = false;
+}
+
+// ---------- results ----------
+let resSel = null, missedCache = { key:null, words:[] };
+function scoreRound(key, ids){
+  const counts = {};
+  for (const id of ids) for (const w of new Set((players[id].words||{})[key]||[])) counts[w] = (counts[w]||0) + 1;
+  const multi = ids.length > 1;
+  const wordPts = w => wordValue(w) * (multi && counts[w] === 1 ? 2 : 1);
+  const per = {};
+  for (const id of ids){ let s = 0; for (const w of new Set((players[id].words||{})[key]||[])) s += wordPts(w); per[id] = s; }
+  return { per, counts, multi, wordPts };
+}
+function renderResults(){
+  const key = rk(), ids = Object.keys(players);
+  const { per, counts, multi, wordPts } = scoreRound(key, ids);
+  const st = winStreaks();
+  const fresh = crownShown !== key + game.board.join(""); crownShown = key + game.board.join("");
+  const order = ids.slice().sort((a,b) => per[b] - per[a] || st[b] - st[a]);
+  $("resTitle").textContent = "Round " + game.round + " results";
+  $("resSub").textContent = multi ? "Outlined words were unique: ×2" : "";
+  const ol = $("rank"); ol.textContent = "";
+  let lastScore = null, pos = 0;
+  order.forEach((id, idx) => { if (per[id] !== lastScore){ pos = idx + 1; lastScore = per[id]; } const p = players[id];
+    ol.append(el("li",{class: pos === 1 && per[id] > 0 ? "first" : null}, el("span",{class:"pos",text:"#"+pos}), avatar(p), nameEl(p, id, st, fresh), el("span",{class:"rp",text:per[id] + " pts"}))); });
+  const hot = order.filter(id => st[id] >= 2);
+  if (hot.length){ const note = el("div",{class:"streaknote"}); note.append(crown(st[hot[0]])); note.append(hot.map((id, k) => id === me.id ? (k ? "you" : "You") : (players[id].name || "Player")).join(" and ") + (hot.length > 1 ? " are" : (hot[0] === me.id ? " are" : " is")) + " on a " + st[hot[0]] + "-round win streak!"); ol.append(el("li",{style:"display:block;background:transparent;padding:2px 0"}, note)); }
+  // word columns
+  const cols = $("cols"); cols.textContent = "";
+  for (const id of order){ const p = players[id]; const ws = Array.from(new Set((p.words||{})[key]||[])).sort((a,b) => b.length - a.length || a.localeCompare(b));
+    const wl = el("div",{class:"wl"});
+    ws.forEach(w => { const uniq = multi && counts[w] === 1; wl.append(wordBtn(w, (uniq ? "uniq" : (multi ? "shared" : "")) + (bonus18(w) ? " x18" : ""), pts(w) + (bonus18(w) ? "×3" : "") + (uniq ? "×2" : ""))); });
+    if (!ws.length) wl.append(el("span",{class:"muted",style:"font-size:13px",text:"No words this round"}));
+    cols.append(el("div",{class:"col"}, el("h3",null, avatar(p), el("span",{text:p.name||"Player"}), el("small",{text: ws.length + (ws.length===1?" word":" words")})), wl)); }
+  renderStats(order, key, counts, multi);
+  // board
+  buildBoard($("resBoard"), game.board, game.size);
+  // missed
+  const mk = key + game.board.join("") + adultMode();
+  const m = $("missed"); m.textContent = "";
+  if (resultsSounded !== mk){ resultsSounded = mk; sfx.fanfare(); }
+  const fill = () => {
+    const found = new Set(Object.keys(counts));
+    const lg = $("longest"); lg.textContent = "";
+    lg.append(el("span",{class:"label",text:"Longest word on the grid"}));
+    const all = missedCache.words;
+    if (!all.length){ lg.append(el("span",{class:"muted",style:"font-size:14px",text: dict ? "No words on this grid." : "Word list unavailable."})); }
+    else {
+      const max = Math.max(...all.map(w => w.length));
+      const top = all.filter(w => w.length === max).sort();
+      if (top.length > 1) lg.append(el("span",{class:"muted",style:"font-size:13px",text: top.length + " words tie at " + max + " letters" + (top.length > 4 ? ". Showing 4." : ".")}));
+      for (const w of top.slice(0,4)){
+        const finders = ids.filter(id => ((players[id].words||{})[key]||[]).includes(w)).map(id => id === me.id ? "you" : (players[id].name || "Player"));
+        const who = finders.length ? "Found by " + (finders.length > 1 ? finders.slice(0,-1).join(", ") + " and " + finders[finders.length-1] : finders[0]) + "!" : "Nobody found it.";
+        lg.append(el("div",{class:"row"}, wordBtn(w, "big", w.length + " letters"), el("span",{style: finders.length ? "color:var(--good);font-weight:600" : "color:var(--muted)", text: who})));
+      }
+    }
+    // 18+ bonus rooms: show the 18+ words hidden in this grid and who found them.
+    const sp = $("spicy"); sp.textContent = "";
+    const spicyWords = adultMode() === "bonus" ? all.filter(isAdult).sort((a,b) => b.length - a.length || a.localeCompare(b)) : [];
+    sp.hidden = !spicyWords.length;
+    if (spicyWords.length){
+      const shown = spicyWords.slice(0, 8), foundN = spicyWords.filter(w => found.has(w)).length;
+      sp.append(el("div",{class:"setrow"}, el("span",{class:"label",text:"18+ words on this grid"}), el("span",{class:"muted",style:"font-size:12px",text: foundN + " of " + spicyWords.length + " found" + (spicyWords.length > shown.length ? " \u00b7 showing " + shown.length : "")})));
+      const items = el("div",{class:"items"});
+      for (const w of shown){
+        const finders = ids.filter(id => ((players[id].words||{})[key]||[]).includes(w)).map(id => id === me.id ? "you" : (players[id].name || "Player"));
+        items.append(el("span",{class:"item"}, wordBtn(w, "x18", pts(w) + "\u00d73"), el("span",{class: finders.length ? "who" : "nobody", text: finders.length ? finders.join(", ") : "nobody"})));
+      }
+      sp.append(items);
+    }
+    const missed = missedCache.words.filter(w => !found.has(w)).sort((a,b) => b.length - a.length || a.localeCompare(b));
+    $("missedSub").textContent = dict ? "The grid had " + missedCache.words.length + " words. Found together: " + found.size + "." : "";
+    m.textContent = "";
+    missed.slice(0, 60).forEach(w => m.append(wordBtn(w, bonus18(w) ? "x18" : "", pts(w) + (bonus18(w) ? "×3" : ""))));
+    if (!missed.length) m.append(el("span",{class:"muted",style:"font-size:13px",text: dict ? "You found every word. Impressive." : "Word list unavailable."}));
+    paintSel();
+  };
+  if (missedCache.key === mk) fill();
+  else { m.append(el("span",{class:"muted",style:"font-size:13px",text:"Finding every word on the grid…"})); $("spicy").hidden = true; $("longest").textContent = ""; $("longest").append(el("span",{class:"label",text:"Longest word on the grid"}), el("span",{class:"muted",style:"font-size:14px",text:"Searching the grid…"})); dictReady.then(() => setTimeout(() => { missedCache = { key: mk, words: solve(game.board, game.minLen||3) }; if (view === "results") fill(); }, 30)); }
+  paintSel();
+}
+// Word count breakdown table: one row per player, columns by word length. Best in each column is gold.
+function renderStats(order, key, counts, multi){
+  const box = $("stats"); box.textContent = "";
+  const buckets = [3,4,5,6,7], lab = b => b === 7 ? "7+" : String(b);
+  const rows = order.map(id => { const ws = Array.from(new Set((players[id].words||{})[key]||[]));
+    const by = buckets.map(b => ws.filter(w => b === 7 ? w.length >= 7 : w.length === b).length);
+    return { id, total: ws.length, by, uniq: multi ? ws.filter(w => counts[w] === 1).length : null, x18: ws.filter(bonus18).length }; });
+  const show18 = adultMode() === "bonus";
+  const best = { x18: Math.max(0, ...rows.map(r => r.x18)), total: Math.max(0, ...rows.map(r => r.total)), uniq: Math.max(0, ...rows.map(r => r.uniq || 0)), by: buckets.map((_,k) => Math.max(0, ...rows.map(r => r.by[k]))) };
+  const cell = (v, b, extra) => el("td",{class: [v === 0 ? "zero" : (v === b && rows.length > 1 ? "best" : ""), extra||""].join(" ").trim() || null, text: v});
+  box.append(el("div",{class:"setrow"}, el("span",{class:"label",text:"Words found"}), el("span",{class:"muted",style:"font-size:12px",text:"Numbers by word length · gold = most"})));
+  const head = el("tr",null, el("th",{text:"Player"}), el("th",{text:"Words"}), buckets.map(b => el("th",{text: lab(b)})), show18 ? el("th",{text:"18+"}) : null, multi ? el("th",{text:"Unique"}) : null);
+  const body = rows.map(r => { const p = players[r.id];
+    return el("tr",null, el("td",null, el("span",{class:"pl"}, avatar(p), el("span",{class:"full",text:(p.name||"Player") + (r.id===me.id?" (you)":"")}), el("span",{class:"short",text: r.id===me.id ? "You" : (p.name||"Player")}))), cell(r.total, best.total, "tot"), r.by.map((v,k) => cell(v, best.by[k])), show18 ? cell(r.x18, best.x18) : null, multi ? cell(r.uniq, best.uniq) : null); });
+  box.append(el("div",{class:"scroll"}, el("table",null, el("thead",null, head), el("tbody",null, body))));
+}
+let resultsSounded = null, crownShown = null;
+function wordBtn(w, cls, p){ return el("button",{class:"w " + cls,"data-w":w,onclick:() => { resSel = resSel === w ? null : w; paintSel(); }}, w, el("i",{text:p})); }
+function paintSel(){
+  document.querySelectorAll("#v-results .w").forEach(b => b.classList.toggle("on", b.dataset.w === resSel));
+  const tiles = $("resBoard").querySelectorAll(".tile");
+  const p = resSel && game ? (findPath(resSel, game.board) || []) : [];
+  tiles.forEach((t,i) => t.classList.toggle("hint", p.includes(i)));
+}
+
+// ---------- wiring ----------
+$("createBtn").onclick = createGame;
+$("joinBtn").onclick = () => joinGame($("joinCode").value).then(ok => ok !== false && homeButtons());
+$("joinCode").addEventListener("keydown", e => { if (e.key === "Enter") $("joinBtn").click(); });
+$("soloBtn").onclick = startSolo;
+$("logo").onclick = () => { if (view !== "home") leave(true); };
+$("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Code copied"); } catch(e){ toast("Code: " + code); } };
+const inviteLink = () => location.origin + location.pathname + "#" + code;
+$("copyLink").onclick = async () => {
+  const url = inviteLink();
+  if (navigator.share && matchMedia("(pointer: coarse)").matches){
+    try { await navigator.share({ title: "Word Jagger", text: "Join my Word Jagger game! Room " + code, url }); return; } catch(e){ if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast("Invite link copied. Paste it in your group chat."); } catch(e){ toast(url, 6000); }
+};
+$("segSize").onclick = e => { const v = +e.target.dataset.v; if (v) updateGame({ size: v }); };
+$("segTime").onclick = e => { const v = +e.target.dataset.v; if (v) updateGame({ seconds: v }); };
+$("segDiff").onclick = e => { const v = e.target.dataset.v; if (v && DIFF[v]) updateGame({ difficulty: v }); };
+$("segAdult").onclick = e => { const v = e.target.dataset.v; if (v && ADULT[v]) updateGame({ adult: v }); };
+$("startBtn").onclick = startRound;
+$("leaveBtn").onclick = () => leave();
+$("againBtn").onclick = startRound;
+$("lobbyBtn").onclick = () => updateGame({ status:"lobby" });
+$("tapSubmit").onclick = submit;
+$("tapClear").onclick = () => { path = []; typed = ""; tapMode = false; renderPath(); };
+const bd = $("board");
+bd.addEventListener("pointerdown", onDown);
+bd.addEventListener("pointermove", onMove);
+bd.addEventListener("pointerup", onUp);
+bd.addEventListener("pointercancel", () => { dragging = false; path = []; tapMode = false; renderPath(); });
+document.addEventListener("keydown", onKey);
+window.addEventListener("resize", () => { if (view === "play") renderPath(); });
+setInterval(() => { if (game && (view === "play" || game.status === "playing")) { const ph = phase(); if (ph === "countdown" || ph === "playing" || ph === "timeup") sync(); } }, 250);
+
+// ---------- boot ----------
+renderDemo();
+$("name").value = store.get("ll-name") || "";
+setMode(inputMode);
+const hashCode = (location.hash || "").replace("#","").toUpperCase().replace(/[^A-Z]/g,"");
+if (hashCode.length === 4) $("joinCode").value = hashCode;
+let dbResolved = false, firebaseMissing = false;
+show("home"); homeButtons();
+(async () => {
+  // Multiplayer storage: Firebase Firestore. Its doc/collection API matches what the game expects.
+  let d = null;
+  const cfg = window.FIREBASE_CONFIG;
+  firebaseMissing = !cfg || !cfg.apiKey || /PASTE/i.test(cfg.apiKey);
+  if (!firebaseMissing && window.firebase){
+    try { const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg); d = app.firestore(); } catch(e){ console.error(e); d = null; }
+  }
+  const u = null;
+  db = d; userCap = u; dbResolved = true;
+  if (u){
+    try { me.id = await u.id(); } catch(e){}
+    try { const c = await u.can("data.write"); if (c === false) canWrite = false; else if (c === true) canWrite = true; } catch(e){}
+    if (!$("name").value){ try { const nm = (await u.me()).name; if (nm) $("name").value = nm.split(" ")[0].slice(0,18); } catch(e){} }
+  }
+  if (!me.id){ me.id = store.get("ll-id") || ("p" + Math.random().toString(36).slice(2,12)); store.set("ll-id", me.id); }
+  homeButtons();
+  if (db && hashCode.length === 4 && canWrite !== false){
+    const ok = await joinGame(hashCode, true);
+    if (!ok){ $("name").focus(); $("homeNotice").prepend(el("div",{class:"notice",style:"margin-bottom:10px",text:"You're invited to room " + hashCode + ". Type your name, then press Join game."})); }
+  }
+})();
+})();
+</script>
+
+</body>
+</html>
